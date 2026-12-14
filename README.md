@@ -40,10 +40,10 @@
 
 Программа должна обеспечивать следующие возможности:
 
-1. Создание входного файла `temp.txt` с тестовыми данными перед отображением главного меню.
-2. Чтение измерений из текстового файла **или из стандартного потока ввода** (если имя файла — `-`).
-3. Возможность изменения имени входного файла.
-4. Ручной ввод измерений с клавиатуры.
+1. Чтение измерений из текстового файла **или из стандартного потока ввода** (если имя файла — `-`).
+2. Возможность изменения имени входного файла.
+3. **Настройку параметров контроля процесса** (LCL, UCL) через меню.
+4. Ручной ввод измерений с клавиатуры в **потоковом режиме** (без хранения массива).
 5. Проверку корректности входных данных.
 6. Преобразование каждого значения концентрации в показатель Q(x).
 7. Сравнение полученного показателя с контрольными границами LCL и UCL.
@@ -53,6 +53,8 @@
 11. Вывод всех сообщений об ошибках **в стандартный поток ошибок** (`stderr`).
 
 Количество измерений должно находиться в диапазоне от 1 до 100. Отрицательные значения концентрации не допускаются.
+
+
 
 ---
 
@@ -75,7 +77,7 @@ $$
 - 3, 1.5 и 0.7 — коэффициенты преобразования;
 - 2, 17 и 41 — постоянные составляющие.
 
-Для контроля результатов устанавливаются следующие границы:
+Для контроля результатов устанавливаются следующие границы (значения по умолчанию, изменяются через меню):
 - **LCL = 20** — нижняя контрольная граница;
 - **UCL = 60** — верхняя контрольная граница.
 
@@ -83,9 +85,9 @@ $$
 
 | Условие | Состояние |
 |---|---|
-| Q(x) < 20 | Ниже нормы |
-| 20 ≤ Q(x) ≤ 60 | В пределах нормы |
-| Q(x) > 60 | Выше нормы |
+| Q(x) < LCL | Ниже нормы |
+| LCL ≤ Q(x) ≤ UCL | В пределах нормы |
+| Q(x) > UCL | Выше нормы |
 
 ### 3.1. Статистические показатели
 
@@ -113,33 +115,43 @@ $$
 P_{\%} = P \cdot 100\%
 $$
 
-> **Примечание:** медиана в текущей версии (КТ3) не рассчитывается, так как для неё требуется хранение всех значений. Это согласовано с требованием потоковой обработки без массивов. Медиана будет добавлена на следующем этапе (КТ4) с явным указанием необходимости массива.
 
 ---
 
 ## 4. Алгоритм решения задачи
 
 1. При запуске программы устанавливается локализация.
-2. До отображения главного меню создаётся файл `temp.txt` с тестовыми значениями.
-3. Пользователю выводится приветствие с назначением программы и главное меню.
-4. Пользователь выбирает пункт:
+2. Пользователю выводится приветствие с назначением программы и главное меню.
+3. Пользователь выбирает пункт:
    - обработка данных из файла (или из `stdin`, если имя — `-`);
    - изменение имени входного файла;
+   - настройка контрольных границ LCL/UCL;
    - просмотр контрольных границ;
-   - ручной ввод измерений;
+   - ручной ввод измерений (потоково);
+   - создание тестового файла `temp.txt` с набором {5, 20, 40, 15, 8};
    - завершение программы.
-5. При обработке файла программа открывает его и **построчно** считывает значения.
-6. Выполняется проверка корректности каждого измерения.
-7. Для каждого допустимого значения вычисляется Q(x).
-8. Показатель сравнивается с LCL и UCL, определяется состояние и выводится на экран.
-9. **Одновременно** накапливаются: сумма Q, количество измерений, количество превышений UCL.
-10. После окончания чтения выводятся статистические показатели.
+4. При обработке файла программа открывает его и **построчно** считывает значения.
+5. Выполняется проверка корректности каждого измерения.
+6. Для каждого допустимого значения вычисляется Q(x).
+7. Показатель сравнивается с LCL и UCL, определяется состояние и выводится на экран.
+8. **Одновременно** накапливаются: сумма Q, количество измерений, количество превышений UCL.
+9. После окончания чтения выводятся статистические показатели.
 
 Если при чтении обнаруживаются некорректные данные, программа сообщает об ошибке **в `stderr`** и прекращает обработку текущего файла.
 
-### 4.1. Блок-схема алгоритма
+### 4.1. Блок-схемы алгоритма
 
-![Блок-схема алгоритма](кп.png)
+**Рисунок 1 — Общая блок-схема алгоритма**
+
+![Общая блок-схема алгоритма](кп1.png)
+
+**Рисунок 2 — Блок-схема функции `process_stream` (потоковая обработка)**
+
+![Блок-схема process_stream](кп2.png)
+
+**Рисунок 3 — Блок-схема функции `check_control` и накопления статистики `stats_add`**
+
+![Блок-схема check_control и stats_add](кп3.png)
 
 ---
 
@@ -151,24 +163,23 @@ $$
 |---|---|
 | `main.c` | Точка входа, меню, приветствие, ввод с клавиатуры, чтение файла/stdin |
 | `stats.c` | Вычисление Q(x), проверка границ, накопление статистики |
-| `stats.h` | Прототипы функций модуля `stats`, константы LCL/UCL и коэффициенты |
-| `temp.txt` | Входной тестовый файл (создаётся автоматически) |
+| `stats.h` | Прототипы функций модуля `stats`, константы по умолчанию LCL/UCL и коэффициенты |
+| `temp.txt` | Входной тестовый файл (создаётся по пункту меню) |
 
 ### 5.1. Основные функции
 
 | Функция | Файл | Назначение |
 |---|---|---|
-| `create_file()` | `main.c` | Создание файла с тестовыми данными |
-| `read_integer()` | `main.c` | Проверка целочисленного ввода с клавиатуры |
-| `read_float_console()` | `main.c` | Проверка числового значения с клавиатуры |
-| `parse_float_line()` | `main.c` | Проверка числового значения из файла/stdin |
-| `read_data()` | `main.c` | Ручной ввод измерений |
-| `process_stream()` | `main.c` | Потоковая обработка файла или `stdin` |
-| `compute_q()` | `stats.c` | Вычисление показателя Q(x) |
-| `check_control()` | `stats.c` | Проверка показателя относительно LCL и UCL (возвращает `enum`) |
-| `stats_init()` | `stats.c` | Инициализация аккумулятора статистики |
-| `stats_add()` | `stats.c` | Добавление одного значения Q в аккумулятор |
-| `stats_print()` | `stats.c` | Вывод накопленной статистики |
+| `create_file(const char *path)` | `main.c` | Создание файла с тестовыми данными по указанному пути |
+| `read_integer(int *value)` | `main.c` | Проверка целочисленного ввода с клавиатуры |
+| `parse_float(const char *line, float *value)` | `main.c` | Разбор и проверка числа из строки (консоль и файл) |
+| `process_stream(const char *filename)` | `main.c` | Потоковая обработка файла или `stdin` |
+| `process_manual(void)` | `main.c` | Потоковый ручной ввод измерений |
+| `compute_q(float x)` | `stats.c` | Вычисление показателя Q(x) |
+| `check_control(float q, const ControlParams *p)` | `stats.c` | Проверка показателя относительно LCL и UCL (возвращает `enum`) |
+| `stats_init(Stats *s)` | `stats.c` | Инициализация аккумулятора статистики |
+| `stats_add(Stats *s, float q, const ControlParams *p)` | `stats.c` | Добавление одного значения Q в аккумулятор |
+| `stats_print(const Stats *s)` | `stats.c` | Вывод накопленной статистики |
 
 ---
 
@@ -176,7 +187,7 @@ $$
 
 ### 6.1. Создание входного файла
 
-Функция `create_file()` создаёт текстовый файл `temp.txt` до появления главного меню и записывает тестовые значения `5, 20, 40, 15, 8`. Файл открывается в режиме `"w"`, после записи закрывается через `fclose()`. При каждом запуске файл перезаписывается.
+Функция `create_file(const char *path)` создаёт текстовый файл по указанному пути и записывает тестовые значения `5, 20, 40, 15, 8`. Файл открывается в режиме `"w"`, после записи закрывается через `fclose()`. Вызывается по пункту меню, а не автоматически при запуске.
 
 ### 6.2. Преобразование измерений
 
@@ -184,19 +195,30 @@ $$
 float compute_q(float x);
 ```
 
+Вычисляет показатель Q(x) по кусочно-заданной формуле.
+
 ### 6.3. Проверка контрольных границ
 
 ```c
-ProcessState check_control(float q);
+ProcessState check_control(float q, const ControlParams *p);
+```
+
+Границы хранятся в структуре и передаются параметром, что позволяет менять их через меню:
+
+```c
+typedef struct {
+    double lcl;
+    double ucl;
+} ControlParams;
 ```
 
 Состояния заданы через `enum` (без «магических чисел»):
 
 ```c
 typedef enum {
-    STATE_BELOW  = -1,
-    STATE_NORMAL =  0,
-    STATE_ABOVE  =  1
+    STATE_BELOW,
+    STATE_NORMAL,
+    STATE_ABOVE
 } ProcessState;
 ```
 
@@ -213,7 +235,7 @@ typedef struct {
 ```
 
 - `stats_init(&s)` — обнуляет аккумулятор;
-- `stats_add(&s, q)` — добавляет одно значение Q;
+- `stats_add(&s, q, &params)` — добавляет одно значение Q и сравнивает с текущим UCL;
 - `stats_print(&s)` — выводит среднее, количество, долю и процент превышений.
 
 ### 6.5. Обработка файла или stdin
@@ -225,6 +247,10 @@ FILE *in = (strcmp(filename, "-") == 0) ? stdin : fopen(filename, "r");
 ```
 
 Если имя файла — `-`, чтение идёт из стандартного потока ввода. Это обеспечивает совместимость со `stdin` (требование КТ3).
+
+### 6.6. Ручной ввод (потоковый)
+
+Функция `process_manual(void)` реализует ручной ввод без массива: для каждого введённого значения сразу вычисляется Q, проверяется состояние, обновляется статистика и выводится результат — так же, как при обработке файла.
 
 ---
 
@@ -320,22 +346,19 @@ $$
 5. Ввод количества измерений меньше 1 или больше 100 → отказ.
 6. Попытка обработки файла, содержащего более 100 измерений → отказ.
 7. Имя файла `-` → чтение из `stdin`.
+8. Ввод LCL ≥ UCL при настройке границ → отказ.
 
 ### 8.6. Скриншоты
 
-**Рисунок 1 — Блок-схема алгоритма**
-
-![Блок-схема алгоритма](кп.png)
-
-**Рисунок 2 — Главное меню программы**
+**Рисунок 4 — Главное меню программы**
 
 ![Скриншот меню](menu.png)
 
-**Рисунок 3 — Результаты обработки файла**
+**Рисунок 5 — Результаты обработки файла**
 
 ![Скриншот результатов обработки](results.png)
 
-**Рисунок 4 — Статистические показатели**
+**Рисунок 6 — Статистические показатели**
 
 ![Скриншот статистики](stats.png)
 
@@ -347,10 +370,11 @@ $$
 
 Программа позволяет:
 
-- автоматически создавать файл с тестовыми измерениями;
+- создавать файл с тестовыми измерениями по пункту меню;
 - считывать значения из текстового файла или из `stdin`;
 - изменять имя обрабатываемого файла;
-- вводить данные вручную;
+- настраивать контрольные границы LCL/UCL через меню;
+- вводить данные вручную в потоковом режиме;
 - проверять корректность входных значений;
 - вычислять показатель Q(x) по заданной кусочной функции;
 - определять состояние каждого измерения относительно LCL и UCL;
@@ -363,7 +387,7 @@ $$
 
 ## 10. Заключение
 
-В ходе выполнения курсового проекта разработана программа на языке C для анализа концентрации вещества с использованием контрольных границ LCL и UCL. Реализованы модульная структура (2 `.c` + 1 `.h`), потоковая обработка без массивов, вывод ошибок в `stderr`, документирующие комментарии, совместимость со `stdin`, а также приветствие с назначением программы. Проведённое тестирование подтвердило корректность вычислений и обработки ошибок. Поставленная цель достигнута.
+В ходе выполнения курсового проекта разработана программа на языке C для анализа концентрации вещества с использованием контрольных границ LCL и UCL. Реализованы модульная структура (2 `.c` + 1 `.h`), потоковая обработка без массивов (как для файла, так и для ручного ввода), настройка параметров контроля через меню, вывод ошибок в `stderr`, документирующие комментарии, совместимость со `stdin`, а также приветствие с назначением программы. Проведённое тестирование подтвердило корректность вычислений и обработки ошибок. Поставленная цель достигнута.
 
 ---
 
@@ -375,12 +399,15 @@ $$
 #ifndef STATS_H
 #define STATS_H
 
-#define LCL 20.0
-#define UCL 60.0
+/* Значения по умолчанию для контрольных границ */
+#define LCL_DEFAULT 20.0
+#define UCL_DEFAULT 60.0
 
+/* Границы кусочно-заданной функции Q(x) */
 #define BORDER_1 10.0
 #define BORDER_2 30.0
 
+/* Коэффициенты преобразования Q(x) */
 #define K1 3.0
 #define B1 2.0
 #define K2 1.5
@@ -388,29 +415,59 @@ $$
 #define K3 0.7
 #define B3 41.0
 
-
+/** Состояние измерения относительно контрольных границ. */
 typedef enum {
-    STATE_BELOW  = -1,  
-    STATE_NORMAL =  0,  
-    STATE_ABOVE  =  1  
+    STATE_BELOW,
+    STATE_NORMAL,
+    STATE_ABOVE
 } ProcessState;
 
-
+/** Параметры контроля процесса (контрольные границы). */
 typedef struct {
-    double sum;  
-    int    count; 
-    int    above;  
+    double lcl; /**< Нижняя контрольная граница */
+    double ucl; /**< Верхняя контрольная граница */
+} ControlParams;
+
+/** Аккумулятор потоковой статистики. */
+typedef struct {
+    double sum;   /**< Сумма показателей Q */
+    int    count; /**< Количество измерений */
+    int    above; /**< Количество превышений UCL */
 } Stats;
 
-
+/**
+ * @brief Вычисляет показатель Q(x) по кусочно-заданной формуле.
+ * @param x Значение концентрации (x >= 0)
+ * @return Преобразованный показатель Q
+ */
 float compute_q(float x);
 
-ProcessState check_control(float q);
+/**
+ * @brief Проверяет показатель Q относительно контрольных границ.
+ * @param q Показатель Q
+ * @param p Параметры контроля (LCL, UCL)
+ * @return Состояние измерения (STATE_BELOW / STATE_NORMAL / STATE_ABOVE)
+ */
+ProcessState check_control(float q, const ControlParams *p);
 
+/**
+ * @brief Инициализирует аккумулятор статистики нулевыми значениями.
+ * @param s Указатель на аккумулятор
+ */
 void stats_init(Stats *s);
 
-void stats_add(Stats *s, float q);
+/**
+ * @brief Добавляет одно значение Q в аккумулятор статистики.
+ * @param s Указатель на аккумулятор
+ * @param q Значение показателя Q
+ * @param p Параметры контроля (для подсчёта превышений UCL)
+ */
+void stats_add(Stats *s, float q, const ControlParams *p);
 
+/**
+ * @brief Выводит накопленную статистику на экран.
+ * @param s Указатель на аккумулятор
+ */
 void stats_print(const Stats *s);
 
 #endif /* STATS_H */
@@ -422,6 +479,11 @@ void stats_print(const Stats *s);
 #include "stats.h"
 #include <stdio.h>
 
+/**
+ * @brief Вычисляет показатель Q(x) по кусочно-заданной формуле.
+ * @param x Значение концентрации (x >= 0)
+ * @return Преобразованный показатель Q
+ */
 float compute_q(float x)
 {
     if (x < BORDER_1)
@@ -432,13 +494,23 @@ float compute_q(float x)
         return K3 * x + B3;
 }
 
-ProcessState check_control(float q)
+/**
+ * @brief Проверяет показатель Q относительно контрольных границ.
+ * @param q Показатель Q
+ * @param p Параметры контроля (LCL, UCL)
+ * @return Состояние измерения
+ */
+ProcessState check_control(float q, const ControlParams *p)
 {
-    if (q < LCL) return STATE_BELOW;
-    if (q > UCL) return STATE_ABOVE;
+    if (q < p->lcl) return STATE_BELOW;
+    if (q > p->ucl) return STATE_ABOVE;
     return STATE_NORMAL;
 }
 
+/**
+ * @brief Инициализирует аккумулятор статистики нулевыми значениями.
+ * @param s Указатель на аккумулятор
+ */
 void stats_init(Stats *s)
 {
     s->sum = 0.0;
@@ -446,13 +518,23 @@ void stats_init(Stats *s)
     s->above = 0;
 }
 
-void stats_add(Stats *s, float q)
+/**
+ * @brief Добавляет одно значение Q в аккумулятор статистики.
+ * @param s Указатель на аккумулятор
+ * @param q Значение показателя Q
+ * @param p Параметры контроля (для подсчёта превышений UCL)
+ */
+void stats_add(Stats *s, float q, const ControlParams *p)
 {
     s->sum += q;
     s->count++;
-    if (q > UCL) s->above++;
+    if (q > p->ucl) s->above++;
 }
 
+/**
+ * @brief Выводит накопленную статистику на экран.
+ * @param s Указатель на аккумулятор
+ */
 void stats_print(const Stats *s)
 {
     double mean;
@@ -496,28 +578,24 @@ void stats_print(const Stats *s)
 
 #define MAX_N 100
 
-static void create_file(void);
-
+static void create_file(const char *path);
 static int read_integer(int *value);
+static int parse_float(const char *line, float *value);
+static int process_stream(const char *filename, const ControlParams *p);
+static int process_manual(const ControlParams *p);
 
-static int read_float_console(float *value);
-
-
-static int parse_float_line(char line[], float *value);
-
-static int read_data(int *n, float x[]);
-
-static int process_stream(const char *filename);
-
+/**
+ * @brief Точка входа в программу.
+ * @return 0 при успешном завершении
+ */
 int main(void)
 {
     char filename[256] = "temp.txt";
+    ControlParams params = { LCL_DEFAULT, UCL_DEFAULT };
     int choice;
 
     setlocale(LC_ALL, "Russian");
     setlocale(LC_NUMERIC, "C");
-
-    create_file();
 
     printf("====================================\n");
     printf(" ПРОГРАММА КОНТРОЛЯ КОНЦЕНТРАЦИИ\n");
@@ -533,8 +611,10 @@ int main(void)
         printf("====================================\n");
         printf("1. Обработать данные из файла\n");
         printf("2. Изменить имя входного файла\n");
-        printf("3. Показать контрольные границы\n");
-        printf("4. Ввести данные вручную\n");
+        printf("3. Настроить контрольные границы LCL/UCL\n");
+        printf("4. Показать контрольные границы\n");
+        printf("5. Ввести данные вручную\n");
+        printf("6. Создать тестовый файл temp.txt\n");
         printf("0. Выход\n");
         printf("====================================\n");
         printf("Выберите пункт меню: ");
@@ -546,7 +626,7 @@ int main(void)
 
         switch (choice) {
         case 1:
-            process_stream(filename);
+            process_stream(filename, &params);
             break;
 
         case 2:
@@ -560,42 +640,42 @@ int main(void)
             }
             break;
 
-        case 3:
-            printf("\nКонтрольные границы:\n");
-            printf("LCL = %.2f\n", LCL);
-            printf("UCL = %.2f\n", UCL);
-            break;
-
-        case 4: {
-            int n = 0;
-            int i;
-            float x[MAX_N];
-            Stats s;
-
-            if (!read_data(&n, x)) break;
-
-            stats_init(&s);
-
-            printf("\nРезультаты ручного ввода:\n");
-            for (i = 0; i < n; i++) {
-                float q = compute_q(x[i]);
-                ProcessState state = check_control(q);
-
-                stats_add(&s, q);
-
-                printf("\nИзмерение %d\n", i + 1);
-                printf("X = %.2f\n", x[i]);
-                printf("Q(X) = %.2f\n", q);
-                if (state == STATE_BELOW)
-                    printf("Состояние: ниже нормы\n");
-                else if (state == STATE_NORMAL)
-                    printf("Состояние: в пределах нормы\n");
-                else
-                    printf("Состояние: выше нормы\n");
+        case 3: {
+            float lcl, ucl;
+            printf("Введите новую нижнюю границу LCL: ");
+            if (!parse_float_from_console(&lcl)) {
+                fprintf(stderr, "Ошибка! Некорректное значение LCL.\n");
+                break;
             }
-            stats_print(&s);
+            printf("Введите новую верхнюю границу UCL: ");
+            if (!parse_float_from_console(&ucl)) {
+                fprintf(stderr, "Ошибка! Некорректное значение UCL.\n");
+                break;
+            }
+            if (lcl >= ucl) {
+                fprintf(stderr, "Ошибка! Должно выполняться LCL < UCL.\n");
+                break;
+            }
+            params.lcl = lcl;
+            params.ucl = ucl;
+            printf("Границы обновлены: LCL = %.2f, UCL = %.2f\n",
+                   params.lcl, params.ucl);
             break;
         }
+
+        case 4:
+            printf("\nКонтрольные границы:\n");
+            printf("LCL = %.2f\n", params.lcl);
+            printf("UCL = %.2f\n", params.ucl);
+            break;
+
+        case 5:
+            process_manual(&params);
+            break;
+
+        case 6:
+            create_file("temp.txt");
+            break;
 
         case 0:
             printf("Программа завершена.\n");
@@ -611,18 +691,27 @@ int main(void)
     return 0;
 }
 
-static void create_file(void)
+/**
+ * @brief Создаёт файл с тестовыми данными.
+ * @param path Путь к создаваемому файлу
+ */
+static void create_file(const char *path)
 {
-    FILE *out = fopen("temp.txt", "w");
+    FILE *out = fopen(path, "w");
     if (out == NULL) {
-        fprintf(stderr, "Ошибка создания файла temp.txt!\n");
+        fprintf(stderr, "Ошибка создания файла %s!\n", path);
         return;
     }
     fprintf(out, "5\n20\n40\n15\n8\n");
     fclose(out);
-    printf("Файл temp.txt успешно создан!\n\n");
+    printf("Файл %s успешно создан!\n\n", path);
 }
 
+/**
+ * @brief Читает целое число из строки стандартного ввода.
+ * @param value Указатель для сохранения результата
+ * @return 1 при успехе, 0 при ошибке
+ */
 static int read_integer(int *value)
 {
     char line[256];
@@ -639,23 +728,13 @@ static int read_integer(int *value)
     return 1;
 }
 
-static int read_float_console(float *value)
-{
-    char line[256];
-    char *end;
-    float number;
-
-    if (fgets(line, sizeof(line), stdin) == NULL) return 0;
-    errno = 0;
-    number = strtof(line, &end);
-    while (isspace((unsigned char)*end)) end++;
-    if (errno != 0 || end == line || *end != '\0') return 0;
-    if (!isfinite(number) || number < 0) return 0;
-    *value = number;
-    return 1;
-}
-
-static int parse_float_line(char line[], float *value)
+/**
+ * @brief Разбирает неотрицательное число из строки.
+ * @param line Входная строка (не модифицируется)
+ * @param value Указатель для сохранения результата
+ * @return 1 — число корректно; 0 — пустая строка/пропуск; -1 — ошибка
+ */
+static int parse_float(const char *line, float *value)
 {
     char *end;
     float number;
@@ -670,30 +749,28 @@ static int parse_float_line(char line[], float *value)
     return 1;
 }
 
-static int read_data(int *n, float x[])
+/**
+ * @brief Читает неотрицательное число из стандартного ввода.
+ * @param value Указатель для сохранения результата
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int parse_float_from_console(float *value)
 {
-    int i;
+    char line[256];
+    int r;
 
-    printf("\nВведите количество измерений (1-%d): ", MAX_N);
-    if (!read_integer(n)) {
-        fprintf(stderr, "Ошибка! Необходимо ввести целое число.\n");
-        return 0;
-    }
-    if (*n < 1 || *n > MAX_N) {
-        fprintf(stderr, "Ошибка! Количество измерений должно быть от 1 до %d.\n", MAX_N);
-        return 0;
-    }
-    for (i = 0; i < *n; i++) {
-        printf("Введите значение X[%d]: ", i + 1);
-        if (!read_float_console(&x[i])) {
-            fprintf(stderr, "Ошибка! Значение должно быть неотрицательным числом.\n");
-            return 0;
-        }
-    }
-    return 1;
+    if (fgets(line, sizeof(line), stdin) == NULL) return 0;
+    r = parse_float(line, value);
+    return r == 1;
 }
 
-static int process_stream(const char *filename)
+/**
+ * @brief Потоково обрабатывает файл или stdin.
+ * @param filename Имя файла или "-" для stdin
+ * @param p Параметры контроля
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int process_stream(const char *filename, const ControlParams *p)
 {
     FILE *in;
     char line[256];
@@ -715,11 +792,10 @@ static int process_stream(const char *filename)
     stats_init(&s);
 
     while (fgets(line, sizeof(line), in) != NULL) {
-        float x;
-        float q;
+        float x, q;
         ProcessState state;
 
-        result = parse_float_line(line, &x);
+        result = parse_float(line, &x);
         if (result == 0) continue;
         if (result == -1) {
             fprintf(stderr, "Ошибка! В файле обнаружено некорректное значение.\n");
@@ -728,8 +804,8 @@ static int process_stream(const char *filename)
         }
 
         q = compute_q(x);
-        state = check_control(q);
-        stats_add(&s, q);
+        state = check_control(q, p);
+        stats_add(&s, q, p);
 
         printf("\nИзмерение %d\n", s.count);
         printf("X = %.2f\n", x);
@@ -757,6 +833,56 @@ static int process_stream(const char *filename)
     stats_print(&s);
     return 1;
 }
+
+/**
+ * @brief Потоковый ручной ввод измерений (без массива).
+ * @param p Параметры контроля
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int process_manual(const ControlParams *p)
+{
+    int n, i;
+    Stats s;
+
+    printf("\nВведите количество измерений (1-%d): ", MAX_N);
+    if (!read_integer(&n)) {
+        fprintf(stderr, "Ошибка! Необходимо ввести целое число.\n");
+        return 0;
+    }
+    if (n < 1 || n > MAX_N) {
+        fprintf(stderr, "Ошибка! Количество измерений должно быть от 1 до %d.\n", MAX_N);
+        return 0;
+    }
+
+    stats_init(&s);
+
+    for (i = 0; i < n; i++) {
+        float x, q;
+        ProcessState state;
+
+        printf("Введите значение X[%d]: ", i + 1);
+        if (!parse_float_from_console(&x)) {
+            fprintf(stderr, "Ошибка! Значение должно быть неотрицательным числом.\n");
+            return 0;
+        }
+
+        q = compute_q(x);
+        state = check_control(q, p);
+        stats_add(&s, q, p);
+
+        printf("X = %.2f\n", x);
+        printf("Q(X) = %.2f\n", q);
+        if (state == STATE_BELOW)
+            printf("Состояние: ниже нормы\n");
+        else if (state == STATE_NORMAL)
+            printf("Состояние: в пределах нормы\n");
+        else
+            printf("Состояние: выше нормы\n");
+    }
+
+    stats_print(&s);
+    return 1;
+}
 ```
 
 ---
@@ -775,6 +901,6 @@ gcc main.c stats.c -o kursovaya.exe -std=c99 -lm
 kursovaya.exe
 ```
 
-После запуска автоматически создаётся `temp.txt`, выводится приветствие и главное меню. Файл `temp.txt` создаётся в текущей рабочей папке и перезаписывается при каждом запуске.
+После запуска выводится приветствие и главное меню. Тестовый файл `temp.txt` создаётся по пункту 6 меню (а не автоматически).
 
 ---
