@@ -1,4 +1,3 @@
-﻿#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <stdlib.h>
 #include <locale.h>
@@ -11,28 +10,24 @@
 
 #define MAX_N 100
 
-static void create_file(void);
+static void create_file(const char *path);
+static int read_integer(int *value);
+static int parse_float(const char *line, float *value);
+static int process_stream(const char *filename, const ControlParams *p);
+static int process_manual(const ControlParams *p);
 
-static int read_integer(int* value);
-
-static int read_float_console(float* value);
-
-
-static int parse_float_line(char line[], float* value);
-
-static int read_data(int* n, float x[]);
-
-static int process_stream(const char* filename);
-
+/**
+ * @brief Точка входа в программу.
+ * @return 0 при успешном завершении
+ */
 int main(void)
 {
     char filename[256] = "temp.txt";
+    ControlParams params = { LCL_DEFAULT, UCL_DEFAULT };
     int choice;
 
     setlocale(LC_ALL, "Russian");
     setlocale(LC_NUMERIC, "C");
-
-    create_file();
 
     printf("====================================\n");
     printf(" ПРОГРАММА КОНТРОЛЯ КОНЦЕНТРАЦИИ\n");
@@ -48,8 +43,10 @@ int main(void)
         printf("====================================\n");
         printf("1. Обработать данные из файла\n");
         printf("2. Изменить имя входного файла\n");
-        printf("3. Показать контрольные границы\n");
-        printf("4. Ввести данные вручную\n");
+        printf("3. Настроить контрольные границы LCL/UCL\n");
+        printf("4. Показать контрольные границы\n");
+        printf("5. Ввести данные вручную\n");
+        printf("6. Создать тестовый файл temp.txt\n");
         printf("0. Выход\n");
         printf("====================================\n");
         printf("Выберите пункт меню: ");
@@ -61,7 +58,7 @@ int main(void)
 
         switch (choice) {
         case 1:
-            process_stream(filename);
+            process_stream(filename, &params);
             break;
 
         case 2:
@@ -75,42 +72,42 @@ int main(void)
             }
             break;
 
-        case 3:
-            printf("\nКонтрольные границы:\n");
-            printf("LCL = %.2f\n", LCL);
-            printf("UCL = %.2f\n", UCL);
-            break;
-
-        case 4: {
-            int n = 0;
-            int i;
-            float x[MAX_N];
-            Stats s;
-
-            if (!read_data(&n, x)) break;
-
-            stats_init(&s);
-
-            printf("\nРезультаты ручного ввода:\n");
-            for (i = 0; i < n; i++) {
-                float q = compute_q(x[i]);
-                ProcessState state = check_control(q);
-
-                stats_add(&s, q);
-
-                printf("\nИзмерение %d\n", i + 1);
-                printf("X = %.2f\n", x[i]);
-                printf("Q(X) = %.2f\n", q);
-                if (state == STATE_BELOW)
-                    printf("Состояние: ниже нормы\n");
-                else if (state == STATE_NORMAL)
-                    printf("Состояние: в пределах нормы\n");
-                else
-                    printf("Состояние: выше нормы\n");
+        case 3: {
+            float lcl, ucl;
+            printf("Введите новую нижнюю границу LCL: ");
+            if (!parse_float_from_console(&lcl)) {
+                fprintf(stderr, "Ошибка! Некорректное значение LCL.\n");
+                break;
             }
-            stats_print(&s);
+            printf("Введите новую верхнюю границу UCL: ");
+            if (!parse_float_from_console(&ucl)) {
+                fprintf(stderr, "Ошибка! Некорректное значение UCL.\n");
+                break;
+            }
+            if (lcl >= ucl) {
+                fprintf(stderr, "Ошибка! Должно выполняться LCL < UCL.\n");
+                break;
+            }
+            params.lcl = lcl;
+            params.ucl = ucl;
+            printf("Границы обновлены: LCL = %.2f, UCL = %.2f\n",
+                   params.lcl, params.ucl);
             break;
         }
+
+        case 4:
+            printf("\nКонтрольные границы:\n");
+            printf("LCL = %.2f\n", params.lcl);
+            printf("UCL = %.2f\n", params.ucl);
+            break;
+
+        case 5:
+            process_manual(&params);
+            break;
+
+        case 6:
+            create_file("temp.txt");
+            break;
 
         case 0:
             printf("Программа завершена.\n");
@@ -126,22 +123,31 @@ int main(void)
     return 0;
 }
 
-static void create_file(void)
+/**
+ * @brief Создаёт файл с тестовыми данными.
+ * @param path Путь к создаваемому файлу
+ */
+static void create_file(const char *path)
 {
-    FILE* out = fopen("temp.txt", "w");
+    FILE *out = fopen(path, "w");
     if (out == NULL) {
-        fprintf(stderr, "Ошибка создания файла temp.txt!\n");
+        fprintf(stderr, "Ошибка создания файла %s!\n", path);
         return;
     }
     fprintf(out, "5\n20\n40\n15\n8\n");
     fclose(out);
-    printf("Файл temp.txt успешно создан!\n\n");
+    printf("Файл %s успешно создан!\n\n", path);
 }
 
-static int read_integer(int* value)
+/**
+ * @brief Читает целое число из строки стандартного ввода.
+ * @param value Указатель для сохранения результата
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int read_integer(int *value)
 {
     char line[256];
-    char* end;
+    char *end;
     long number;
 
     if (fgets(line, sizeof(line), stdin) == NULL) return 0;
@@ -154,25 +160,15 @@ static int read_integer(int* value)
     return 1;
 }
 
-static int read_float_console(float* value)
+/**
+ * @brief Разбирает неотрицательное число из строки.
+ * @param line Входная строка (не модифицируется)
+ * @param value Указатель для сохранения результата
+ * @return 1 — число корректно; 0 — пустая строка/пропуск; -1 — ошибка
+ */
+static int parse_float(const char *line, float *value)
 {
-    char line[256];
-    char* end;
-    float number;
-
-    if (fgets(line, sizeof(line), stdin) == NULL) return 0;
-    errno = 0;
-    number = strtof(line, &end);
-    while (isspace((unsigned char)*end)) end++;
-    if (errno != 0 || end == line || *end != '\0') return 0;
-    if (!isfinite(number) || number < 0) return 0;
-    *value = number;
-    return 1;
-}
-
-static int parse_float_line(char line[], float* value)
-{
-    char* end;
+    char *end;
     float number;
 
     errno = 0;
@@ -185,32 +181,30 @@ static int parse_float_line(char line[], float* value)
     return 1;
 }
 
-static int read_data(int* n, float x[])
+/**
+ * @brief Читает неотрицательное число из стандартного ввода.
+ * @param value Указатель для сохранения результата
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int parse_float_from_console(float *value)
 {
-    int i;
+    char line[256];
+    int r;
 
-    printf("\nВведите количество измерений (1-%d): ", MAX_N);
-    if (!read_integer(n)) {
-        fprintf(stderr, "Ошибка! Необходимо ввести целое число.\n");
-        return 0;
-    }
-    if (*n < 1 || *n > MAX_N) {
-        fprintf(stderr, "Ошибка! Количество измерений должно быть от 1 до %d.\n", MAX_N);
-        return 0;
-    }
-    for (i = 0; i < *n; i++) {
-        printf("Введите значение X[%d]: ", i + 1);
-        if (!read_float_console(&x[i])) {
-            fprintf(stderr, "Ошибка! Значение должно быть неотрицательным числом.\n");
-            return 0;
-        }
-    }
-    return 1;
+    if (fgets(line, sizeof(line), stdin) == NULL) return 0;
+    r = parse_float(line, value);
+    return r == 1;
 }
 
-static int process_stream(const char* filename)
+/**
+ * @brief Потоково обрабатывает файл или stdin.
+ * @param filename Имя файла или "-" для stdin
+ * @param p Параметры контроля
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int process_stream(const char *filename, const ControlParams *p)
 {
-    FILE* in;
+    FILE *in;
     char line[256];
     Stats s;
     int result;
@@ -218,8 +212,7 @@ static int process_stream(const char* filename)
     if (strcmp(filename, "-") == 0) {
         in = stdin;
         printf("\nЧтение данных из стандартного ввода (введите значения, затем Ctrl+D):\n");
-    }
-    else {
+    } else {
         in = fopen(filename, "r");
         if (in == NULL) {
             fprintf(stderr, "Ошибка! Не удалось открыть файл %s\n", filename);
@@ -231,11 +224,10 @@ static int process_stream(const char* filename)
     stats_init(&s);
 
     while (fgets(line, sizeof(line), in) != NULL) {
-        float x;
-        float q;
+        float x, q;
         ProcessState state;
 
-        result = parse_float_line(line, &x);
+        result = parse_float(line, &x);
         if (result == 0) continue;
         if (result == -1) {
             fprintf(stderr, "Ошибка! В файле обнаружено некорректное значение.\n");
@@ -244,8 +236,8 @@ static int process_stream(const char* filename)
         }
 
         q = compute_q(x);
-        state = check_control(q);
-        stats_add(&s, q);
+        state = check_control(q, p);
+        stats_add(&s, q, p);
 
         printf("\nИзмерение %d\n", s.count);
         printf("X = %.2f\n", x);
@@ -268,6 +260,56 @@ static int process_stream(const char* filename)
     if (s.count == 0) {
         fprintf(stderr, "Файл не содержит измерений.\n");
         return 0;
+    }
+
+    stats_print(&s);
+    return 1;
+}
+
+/**
+ * @brief Потоковый ручной ввод измерений (без массива).
+ * @param p Параметры контроля
+ * @return 1 при успехе, 0 при ошибке
+ */
+static int process_manual(const ControlParams *p)
+{
+    int n, i;
+    Stats s;
+
+    printf("\nВведите количество измерений (1-%d): ", MAX_N);
+    if (!read_integer(&n)) {
+        fprintf(stderr, "Ошибка! Необходимо ввести целое число.\n");
+        return 0;
+    }
+    if (n < 1 || n > MAX_N) {
+        fprintf(stderr, "Ошибка! Количество измерений должно быть от 1 до %d.\n", MAX_N);
+        return 0;
+    }
+
+    stats_init(&s);
+
+    for (i = 0; i < n; i++) {
+        float x, q;
+        ProcessState state;
+
+        printf("Введите значение X[%d]: ", i + 1);
+        if (!parse_float_from_console(&x)) {
+            fprintf(stderr, "Ошибка! Значение должно быть неотрицательным числом.\n");
+            return 0;
+        }
+
+        q = compute_q(x);
+        state = check_control(q, p);
+        stats_add(&s, q, p);
+
+        printf("X = %.2f\n", x);
+        printf("Q(X) = %.2f\n", q);
+        if (state == STATE_BELOW)
+            printf("Состояние: ниже нормы\n");
+        else if (state == STATE_NORMAL)
+            printf("Состояние: в пределах нормы\n");
+        else
+            printf("Состояние: выше нормы\n");
     }
 
     stats_print(&s);
