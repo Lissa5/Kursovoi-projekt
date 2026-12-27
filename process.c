@@ -1,21 +1,17 @@
-﻿#include "process.h"
+#include "process.h"
 #include <stdio.h>
-#include <float.h>
 
-/* Удаляет оставшиеся символы текущей строки ввода */
 void clear_input_line(void)
 {
     int ch;
 
     while ((ch = getchar()) != '\n' && ch != EOF) {
-        /* Очистка строки */
     }
 }
 
-/* Создаёт файл с тестовыми значениями */
-void create_file(const char* path)
+void create_file(const char *path)
 {
-    FILE* out = fopen(path, "w");
+    FILE *out = fopen(path, "w");
 
     if (out == NULL) {
         fprintf(stderr, "Ошибка создания файла %s!\n", path);
@@ -28,7 +24,6 @@ void create_file(const char* path)
     printf("Файл %s успешно создан!\n\n", path);
 }
 
-/* Выводит исходное значение, результат и состояние измерения */
 void print_measurement(int index, float x, float q, ProcessState state)
 {
     printf("\nИзмерение %d\n", index);
@@ -43,21 +38,24 @@ void print_measurement(int index, float x, float q, ProcessState state)
         printf("Состояние: выше нормы\n");
 }
 
-/* Читает и обрабатывает данные из файла или стандартного ввода */
-int process_file(const char* filename, const ControlParams* p)
+int process_file(const char *filename, const ControlParams *p,
+                 double *q_out, int capacity, int *n_out)
 {
-    FILE* in;
+    FILE *in;
     int close_file = 1;
     int read_result;
     float x;
     Stats s;
 
-    /* Если имя файла равно "-", используем стандартный ввод */
+    if (n_out == NULL || q_out == NULL || p == NULL || capacity <= 0)
+        return 0;
+
+    *n_out = 0;
+
     if (filename[0] == '-' && filename[1] == '\0') {
         in = stdin;
         close_file = 0;
-    }
-    else {
+    } else {
         in = fopen(filename, "r");
     }
 
@@ -67,11 +65,14 @@ int process_file(const char* filename, const ControlParams* p)
     }
 
     printf("\nОбработка: %s\n",
-        close_file ? filename : "стандартный ввод");
+           close_file ? filename : "стандартный ввод");
 
     stats_init(&s);
 
     while (1) {
+        float q;
+        ProcessState state;
+
         read_result = fscanf(in, "%f", &x);
 
         if (read_result == EOF) {
@@ -96,7 +97,7 @@ int process_file(const char* filename, const ControlParams* p)
             return 0;
         }
 
-        if (!(x >= 0.0f) || x > FLT_MAX) {
+        if (!(x >= 0.0f)) {
             fprintf(stderr, "Ошибка! Значение должно быть неотрицательным числом.\n");
 
             if (close_file)
@@ -105,9 +106,8 @@ int process_file(const char* filename, const ControlParams* p)
             return 0;
         }
 
-        /* Не допускаем обработку более 100 измерений */
-        if (s.count >= MAX_MEASUREMENTS) {
-            fprintf(stderr, "Ошибка! Допускается не более 100 измерений.\n");
+        if (*n_out >= capacity) {
+            fprintf(stderr, "Ошибка! Превышена ёмкость массива.\n");
 
             if (close_file)
                 fclose(in);
@@ -115,24 +115,21 @@ int process_file(const char* filename, const ControlParams* p)
             return 0;
         }
 
-        {
-            float q;
-            ProcessState state;
+        q = compute_q(x);
+        state = check_control(q, p);
 
-            q = compute_q(x);
+        q_out[*n_out] = q;
+        (*n_out)++;
 
-            state = check_control(q, p);
+        stats_add(&s, q, p);
 
-            stats_add(&s, q, p);
-
-            print_measurement(s.count, x, q, state);
-        }
+        print_measurement(*n_out, x, q, state);
     }
 
     if (close_file)
         fclose(in);
 
-    if (s.count == 0) {
+    if (*n_out == 0) {
         fprintf(stderr, "Файл не содержит измерений.\n");
         return 0;
     }
@@ -142,12 +139,17 @@ int process_file(const char* filename, const ControlParams* p)
     return 1;
 }
 
-/* Запрашивает и обрабатывает измерения, введённые пользователем */
-int process_manual(const ControlParams* p)
+int process_manual(const ControlParams *p,
+                   double *q_out, int capacity, int *n_out)
 {
     int n;
     int i;
     Stats s;
+
+    if (n_out == NULL || q_out == NULL || p == NULL || capacity <= 0)
+        return 0;
+
+    *n_out = 0;
 
     printf("\nВведите количество измерений (1-100): ");
 
@@ -157,8 +159,8 @@ int process_manual(const ControlParams* p)
         return 0;
     }
 
-    if (n < 1 || n > MAX_MEASUREMENTS) {
-        fprintf(stderr, "Ошибка! Количество должно быть от 1 до 100.\n");
+    if (n < 1 || n > capacity) {
+        fprintf(stderr, "Ошибка! Количество должно быть от 1 до %d.\n", capacity);
         return 0;
     }
 
@@ -177,14 +179,22 @@ int process_manual(const ControlParams* p)
             return 0;
         }
 
-        if (!(x >= 0.0f) || x > FLT_MAX) {
+        if (!(x >= 0.0f)) {
             fprintf(stderr, "Ошибка! Значение должно быть неотрицательным числом.\n");
+            clear_input_line();
+            return 0;
+        }
+
+        if (*n_out >= capacity) {
+            fprintf(stderr, "Ошибка! Превышена ёмкость массива.\n");
             return 0;
         }
 
         q = compute_q(x);
-
         state = check_control(q, p);
+
+        q_out[*n_out] = q;
+        (*n_out)++;
 
         stats_add(&s, q, p);
 
