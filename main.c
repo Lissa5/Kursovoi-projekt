@@ -1,16 +1,21 @@
-﻿#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <locale.h>
-#include <float.h>
 
 #include "stats.h"
 #include "process.h"
 
+/**
+ * @brief Главная функция программы контроля концентрации вещества.
+ * @return 0 при успешном завершении программы.
+ */
 int main(void)
 {
     char filename[256] = "temp.txt";
     ControlParams params = { LCL_DEFAULT, UCL_DEFAULT };
+    double q_values[MAX_MEASUREMENTS];
+    int n = 0;
     int choice;
+    int result;
 
     setlocale(LC_ALL, "Russian");
 
@@ -31,12 +36,19 @@ int main(void)
         if (scanf("%d", &choice) != 1) {
             fprintf(stderr, "Ошибка! Введите номер пункта меню.\n");
             clear_input_line();
-            return 1;
+            continue;
         }
 
         switch (choice) {
         case 1:
-            process_file(filename, &params);
+            n = 0;
+
+            result = process_file(filename, &params,
+                                  q_values, MAX_MEASUREMENTS, &n);
+
+            if (result)
+                stats_print_array(q_values, n, &params);
+
             break;
 
         case 2:
@@ -71,7 +83,7 @@ int main(void)
                 break;
             }
 
-            if (!(lcl < ucl) || lcl < -FLT_MAX || ucl > FLT_MAX) {
+            if (!(lcl < ucl)) {
                 fprintf(stderr, "Ошибка! Проверьте значения LCL и UCL.\n");
                 break;
             }
@@ -80,7 +92,7 @@ int main(void)
             params.ucl = ucl;
 
             printf("Границы изменены: LCL = %.2f, UCL = %.2f\n",
-                lcl, ucl);
+                   lcl, ucl);
             break;
         }
 
@@ -90,7 +102,14 @@ int main(void)
             break;
 
         case 5:
-            process_manual(&params);
+            n = 0;
+
+            result = process_manual(&params,
+                                    q_values, MAX_MEASUREMENTS, &n);
+
+            if (result)
+                stats_print_array(q_values, n, &params);
+
             break;
 
         case 6:
